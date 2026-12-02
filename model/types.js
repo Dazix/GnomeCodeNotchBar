@@ -12,6 +12,7 @@
  * @property {string} displayName
  * @property {LimitWindow[]} windows
  * @property {string} headlineId    window shown in the ring
+ * @property {string} [weeklyId]    weekly window for the inner ring, when the id alone does not say
  * @property {string|null} plan
  * @property {Date} fetchedAt
  * @property {string} [source]    where the reading came from, shown in debug mode
@@ -53,7 +54,8 @@ export function windowForRing(snapshot, mode) {
  * @returns {LimitWindow|null}
  */
 export function weeklyWindow(snapshot) {
-    return snapshot.windows.find(w => w.id === 'weekly_all') ??
+    return (snapshot.weeklyId ? snapshot.windows.find(w => w.id === snapshot.weeklyId) : null) ??
+        snapshot.windows.find(w => w.id === 'weekly_all') ??
         snapshot.windows.find(w => w.id === 'secondary') ??
         snapshot.windows.find(w => w.id.includes('week')) ??
         null;

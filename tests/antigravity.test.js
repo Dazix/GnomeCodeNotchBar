@@ -1,4 +1,4 @@
-import {parseUsage, sanitize} from '../providers/antigravity.js';
+import {parseUsage, ringIds, sanitize} from '../providers/antigravity.js';
 import {assertEqual, assertTrue, test} from './harness.js';
 
 const TABBED = 'Gemini Models\tWeekly Limit Remaining\t94%\t2026-10-09T06:16:08Z\n' +
@@ -28,6 +28,27 @@ test('antigravity: parses the headed space separated report', () => {
     const w = parseUsage(HEADED);
     assertEqual(w.map(x => x.label), ['Gemini · 5h', 'Gemini · Weekly']);
     assertTrue(Math.abs(w[0].usedFraction - 0.22) < 1e-9);
+});
+
+test('antigravity: outer ring is the most used 5h limit, inner the most used weekly', () => {
+    const w = parseUsage('Gemini Models Weekly Limit Remaining 85% 2026-12-03T08:11:00Z\n' +
+        'Gemini Models Five Hour Limit Remaining 87% 2026-12-02T23:14:00Z\n' +
+        'Claude and GPT models Weekly Limit Remaining 100% 2026-12-03T08:11:00Z\n' +
+        'Claude and GPT models Five Hour Limit Remaining 100% 2026-12-02T23:14:00Z\n');
+    assertEqual(ringIds(w), {headlineId: 'gemini_models_five_hour', weeklyId: 'gemini_models_weekly'});
+});
+
+test('antigravity: rings ignore Claude/GPT limits while Gemini ones exist', () => {
+    const w = parseUsage('Gemini Models Weekly Limit Remaining 85% 2026-12-03T08:11:00Z\n' +
+        'Gemini Models Five Hour Limit Remaining 87% 2026-12-02T23:14:00Z\n' +
+        'Claude and GPT models Weekly Limit Remaining 10% 2026-12-03T08:11:00Z\n' +
+        'Claude and GPT models Five Hour Limit Remaining 5% 2026-12-02T23:14:00Z\n');
+    assertEqual(ringIds(w), {headlineId: 'gemini_models_five_hour', weeklyId: 'gemini_models_weekly'});
+});
+
+test('antigravity: without a 5h limit the outer ring takes the most used one', () => {
+    assertEqual(ringIds(parseUsage(TABBED)),
+        {headlineId: 'gemini_models_weekly', weeklyId: 'gemini_models_weekly'});
 });
 
 test('antigravity: strips terminal escapes and CRLF', () => {

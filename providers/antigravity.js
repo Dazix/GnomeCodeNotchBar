@@ -92,9 +92,35 @@ export function parseUsage(text) {
     return windows;
 }
 
-/** The tightest limit fills the ring. */
-function headlineOf(windows) {
-    return windows.reduce((a, b) => (b.usedFraction > a.usedFraction ? b : a)).id;
+const FIVE_HOUR = /five_hour$/;
+const WEEKLY = /weekly$/;
+
+/** The id of the most used window among those matching `pattern`, or null. */
+function tightest(windows, pattern) {
+    const matching = windows.filter(w => pattern.test(w.id));
+    if (matching.length === 0)
+        return null;
+    return matching.reduce((a, b) => (b.usedFraction > a.usedFraction ? b : a)).id;
+}
+
+const GEMINI = /^gemini/;
+
+/**
+ * The rings follow the Gemini limits only: the outer one shows the 5h limit,
+ * the inner one the weekly limit. Other model groups (Claude/GPT) stay in the
+ * popup. Without Gemini limits every group counts, and without a 5h limit the
+ * outer ring falls back to the most used limit of any kind.
+ *
+ * @param {import('../model/types.js').LimitWindow[]} all
+ * @returns {{headlineId: string, weeklyId: string|null}}
+ */
+export function ringIds(all) {
+    const gemini = all.filter(w => GEMINI.test(w.id));
+    const windows = gemini.length > 0 ? gemini : all;
+    return {
+        headlineId: tightest(windows, FIVE_HOUR) ?? tightest(windows, /./),
+        weeklyId: tightest(windows, WEEKLY),
+    };
 }
 
 export class AntigravityProvider extends Provider {
@@ -173,7 +199,7 @@ export class AntigravityProvider extends Provider {
             id: this.id,
             displayName: this.displayName,
             windows,
-            headlineId: headlineOf(windows),
+            ...ringIds(windows),
             plan: null,
             fetchedAt: new Date(),
             source: SOURCE,
