@@ -40,6 +40,11 @@ test('windowForRing: weekly mode falls back to headline', () => {
     assertEqual(windowForRing(snap([win('session')]), 'weekly').id, 'session');
 });
 
+test('weeklyWindow: prefers the provider-named weeklyId', () => {
+    const s = {...snap([win('a_weekly'), win('b_weekly')]), weeklyId: 'b_weekly'};
+    assertEqual(weeklyWindow(s).id, 'b_weekly');
+});
+
 test('weeklyWindow: finds the weekly window or null', () => {
     assertEqual(weeklyWindow(snap([win('session'), win('weekly_all')])).id, 'weekly_all');
     assertEqual(weeklyWindow(snap([win('session')])), null);
