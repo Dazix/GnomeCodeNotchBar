@@ -139,7 +139,7 @@ class DetailPopout extends St.BoxLayout {
 
         const pct = percent(window.usedFraction);
         const bg = new St.BoxLayout();
-        bg.set_style(`height: ${m.barHeight}px; background-color: ${palette.track}; ` +
+        bg.set_style(`width: ${m.barWidth}px; height: ${m.barHeight}px; background-color: ${palette.track}; ` +
             `border-radius: ${m.barHeight / 2}px; margin-bottom: ${gap}px;`);
         const fill = new St.BoxLayout();
         const color = colorForFraction(window.usedFraction, warnThreshold, criticalThreshold).css;

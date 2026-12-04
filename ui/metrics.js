@@ -33,7 +33,9 @@ export function metrics(scale, compact = false) {
         popoutWidth: px(250),
         popoutPad: px(16),
         popoutRadius: px(16),
-        barWidth: px(218),
+        // St's CSS width is the content box (padding sits outside it), so the
+        // bar spans the whole popoutWidth.
+        barWidth: px(250),
         barHeight: Math.max(3, px(6)),
         titleFontPt: 12 * scale,
         textFontPt: 9 * scale,
