@@ -61,6 +61,36 @@ function windowLabel(group) {
         .replace(/\s+Five Hour$/i, ' · 5h');
 }
 
+const PERIOD = /\s+(Five Hour|Weekly)$/i;
+
+/** 5h before weekly within a model group; anything else keeps its place between them. */
+function periodRank(group) {
+    const period = PERIOD.exec(group)?.[1].toLowerCase();
+    return period === 'five hour' ? 0 : period === 'weekly' ? 2 : 1;
+}
+
+/**
+ * Keep the CLI's model group order, but list each group's 5h limit before
+ * its weekly one.
+ *
+ * @param {{group: string, window: import('../model/types.js').LimitWindow}[]} rows
+ * @returns {import('../model/types.js').LimitWindow[]}
+ */
+function orderWindows(rows) {
+    const groups = [];
+    for (const {group} of rows) {
+        const key = group.replace(PERIOD, '').toLowerCase();
+        if (!groups.includes(key))
+            groups.push(key);
+    }
+    const groupIndex = group => groups.indexOf(group.replace(PERIOD, '').toLowerCase());
+    return rows
+        .map((row, i) => ({...row, i}))
+        .sort((a, b) => groupIndex(a.group) - groupIndex(b.group) ||
+            periodRank(a.group) - periodRank(b.group) || a.i - b.i)
+        .map(row => row.window);
+}
+
 /**
  * Parse `agy --print /usage`: one `<label> Limit Remaining <n>% <reset>` row
  * per quota, columns separated by tabs (older builds: spaces, after a
@@ -70,7 +100,7 @@ function windowLabel(group) {
  * @returns {import('../model/types.js').LimitWindow[]}
  */
 export function parseUsage(text) {
-    const windows = [];
+    const rows = [];
     for (const line of sanitize(text).split('\n')) {
         const row = ROW.exec(line.replace(/\t/g, ' ').trim());
         if (!row)
@@ -80,16 +110,19 @@ export function parseUsage(text) {
         if (!Number.isFinite(remaining) || remaining < 0 || remaining > 100 ||
             Number.isNaN(resetsAt.getTime()))
             throw new UsageError(ErrorKind.BAD_RESPONSE, 'Unreadable Antigravity quota');
-        windows.push({
-            id: windowId(row[1]),
-            label: windowLabel(row[1]),
-            usedFraction: (100 - remaining) / 100,
-            resetsAt,
+        rows.push({
+            group: row[1],
+            window: {
+                id: windowId(row[1]),
+                label: windowLabel(row[1]),
+                usedFraction: (100 - remaining) / 100,
+                resetsAt,
+            },
         });
     }
-    if (windows.length === 0)
+    if (rows.length === 0)
         throw new UsageError(ErrorKind.BAD_RESPONSE, 'Antigravity returned no quota');
-    return windows;
+    return orderWindows(rows);
 }
 
 const FIVE_HOUR = /five_hour$/;

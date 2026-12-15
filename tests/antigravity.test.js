@@ -51,6 +51,15 @@ test('antigravity: without a 5h limit the outer ring takes the most used one', (
         {headlineId: 'gemini_models_weekly', weeklyId: 'gemini_models_weekly'});
 });
 
+test('antigravity: lists each group\'s 5h limit before its weekly one', () => {
+    const text = 'Gemini Models\tWeekly Limit Remaining\t94%\t2026-10-09T06:16:08Z\n' +
+        'Gemini Models\tFive Hour Limit Remaining\t78%\t2026-10-03T06:16:08Z\n' +
+        'Claude and GPT models\tWeekly Limit Remaining\t100%\t2026-10-09T06:16:08Z\n' +
+        'Claude and GPT models\tFive Hour Limit Remaining\t90%\t2026-10-03T06:16:08Z\n';
+    assertEqual(parseUsage(text).map(x => x.label),
+        ['Gemini · 5h', 'Gemini · Weekly', 'Claude/GPT · 5h', 'Claude/GPT · Weekly']);
+});
+
 test('antigravity: strips terminal escapes and CRLF', () => {
     const raw = '\x1b[?25h\x1b[32mQuota:\x1b[0m\r\n' + HEADED.split('\n')[1] + '\r\n';
     assertEqual(sanitize(raw), 'Quota:\n' + HEADED.split('\n')[1] + '\n');
