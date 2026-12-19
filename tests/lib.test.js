@@ -58,6 +58,10 @@ test('time: formatReset hours and minutes', () => assertEqual(formatReset(at(540
 test('time: formatReset beyond a day is weekday text', () => {
     assertTrue(/^Resets \S+ \d\d:\d\d$/.test(formatReset(at(3 * 86400), NOW)));
 });
+test('time: formatReset a week or more away is a date', () => {
+    const text = formatReset(at(18 * 86400), NOW);
+    assertTrue(/^Resets \d{1,2} \S+$/.test(text), text);
+});
 test('time: formatAge', () => {
     assertEqual(formatAge(null, NOW), '');
     assertEqual(formatAge(at(-10), NOW), 'just now');
