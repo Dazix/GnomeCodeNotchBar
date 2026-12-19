@@ -23,7 +23,7 @@ let secretPromisified = false;
  * @returns {Promise<string|null>}
  */
 async function lookupKeyring() {
-    const {default: Secret} = await import('gi://Secret');
+    const {default: Secret} = await import('gi://Secret?version=1');
     if (!secretPromisified) {
         secretPromisified = true;
         Gio._promisify(Secret.Service, 'get', 'get_finish');
@@ -37,9 +37,25 @@ async function lookupKeyring() {
     const service = await Secret.Service.get(Secret.ServiceFlags.NONE, null);
     const items = await service.search(schema, {service: KEYRING_SERVICE, username: KEYRING_USERNAME},
         Secret.SearchFlags.NONE, null);
+    return secretFromItems(items);
+}
+
+/**
+ * The secret of the first unlocked keyring item. Locked items are never
+ * loaded, since loading could ask to unlock.
+ *
+ * @param {Array<{get_locked: () => boolean, load_secret: (c: null) => Promise<boolean>,
+ *   get_secret: () => ({get_text: () => string}|null)}>} items
+ * @returns {Promise<string|null>} null when there is no entry
+ * @throws {UsageError} CREDENTIAL_EXPIRED when every entry is locked: the
+ *   user is signed in, so the last reading stays on screen
+ */
+export async function secretFromItems(items) {
+    if (items.length === 0)
+        return null;
     const item = items.find(i => !i.get_locked());
     if (!item)
-        return null;
+        throw new UsageError(ErrorKind.CREDENTIAL_EXPIRED, 'Keyring locked, unlock it to read Vibe usage');
     await item.load_secret(null);
     return item.get_secret()?.get_text() ?? null;
 }
@@ -50,7 +66,7 @@ async function lookupKeyring() {
  *
  * @param {string|null} raw keyring value (JSON)
  * @param {number} now ms since epoch
- * @returns {{idToken: string, headers: Object<string, string>}}
+ * @returns {{idToken: string, organizationId: string, headers: Object<string, string>}}
  * @throws {UsageError}
  */
 export function parseTokens(raw, now) {
@@ -77,7 +93,7 @@ export function parseTokens(raw, now) {
     const workspace = stored.tenant.workspace_id;
     if (typeof workspace === 'string' && workspace)
         headers['x-external-workspace-id'] = workspace;
-    return {idToken, headers};
+    return {idToken, organizationId: organization, headers};
 }
 
 /**
@@ -95,7 +111,8 @@ export function parseBudget(payload) {
     return [{
         id: 'month',
         label: 'Monthly',
-        usedFraction: Math.min(Math.max(percentUsed / 100, 0), 1),
+        // Above 1 is pay-as-you-go use past the allowance; the ring clamps itself.
+        usedFraction: Math.max(percentUsed / 100, 0),
         resetsAt: resetsAt && !Number.isNaN(resetsAt.getTime()) ? resetsAt : null,
     }];
 }
@@ -139,19 +156,23 @@ function mistralOrigin(value) {
 }
 
 /**
- * The API host Vibe was told to use, from its whoami cache (keyed by a hash).
+ * The API host Vibe was told to use, from its whoami cache (keyed by a hash,
+ * one entry per account). The signed-in organization's entry wins.
  *
  * @param {object|null} whoami parsed `whoami_cache.json`
+ * @param {string|null} [organizationId] the token's organization
  * @returns {string}
  */
-export function apiBaseFrom(whoami) {
+export function apiBaseFrom(whoami, organizationId = null) {
+    const origins = [];
     for (const value of Object.values(whoami ?? {})) {
         const base = value?.payload?.api_base;
         const origin = typeof base === 'string' ? mistralOrigin(base) : null;
         if (origin)
-            return origin;
+            origins.push({origin, organization: value.payload.organization_id});
     }
-    return DEFAULT_API_BASE;
+    const own = origins.find(o => organizationId && o.organization === organizationId);
+    return (own ?? origins[0])?.origin ?? DEFAULT_API_BASE;
 }
 
 export class VibeProvider extends Provider {
@@ -191,11 +212,14 @@ export class VibeProvider extends Provider {
         let raw;
         try {
             raw = await this._lookupSecret();
-        } catch (_e) {
-            throw new UsageError(ErrorKind.NEEDS_AUTH, this.signIn);
+        } catch (e) {
+            // No Secret Service or no libsecret is not signed out: keep the last reading.
+            if (e instanceof UsageError)
+                throw e;
+            throw new UsageError(ErrorKind.BAD_RESPONSE, 'Keyring unavailable');
         }
-        const {headers} = parseTokens(raw, now);
-        const apiBase = apiBaseFrom(await readJson(`${this._home}/whoami_cache.json`));
+        const {organizationId, headers} = parseTokens(raw, now);
+        const apiBase = apiBaseFrom(await readJson(`${this._home}/whoami_cache.json`), organizationId);
         const requestHeaders = {...headers, 'Accept': 'application/json'};
         const budgetUrl = `${apiBase}/v1/billing/budget`;
 

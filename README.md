@@ -60,7 +60,7 @@ Everything it does with them:
 | Codex | `$CODEX_HOME` or `~/.codex/auth.json` | `chatgpt.com` |
 | Cursor | `~/.cursor/cli-config.json`, else its state database `~/.config/Cursor/User/globalStorage/state.vscdb` (read-only, through `sqlite3`) | `cursor.com` |
 | Antigravity | nothing: runs `agy --print /usage` in a sandbox, in an empty directory of its own under `~/.cache` | (the `agy` CLI talks to Google itself) |
-| Mistral Vibe | its sign-in in the GNOME keyring (service `ai.mistral.vibe.oidc`), read-only and never unlocking it; `$VIBE_HOME` or `~/.vibe/whoami_cache.json` for the API host, accepted only on `mistral.ai` | `api.mistral.ai` |
+| Mistral Vibe | its sign-in in the GNOME keyring (service `ai.mistral.vibe.oidc`), read-only and never unlocking it; `$VIBE_HOME` or `~/.vibe/whoami_cache.json` for the API host | `api.mistral.ai`, or the `*.mistral.ai` host Vibe's cache names for the signed-in account (any other host is ignored) |
 
 - A token goes only to the host in its row, over HTTPS, with a plain GET request for the usage numbers. It is never
   stored, logged or sent anywhere else, and there is no telemetry.

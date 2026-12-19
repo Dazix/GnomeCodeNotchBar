@@ -1,6 +1,6 @@
 {
   "name": "CodeNotchBar",
-  "description": "Shows the usage limits of your AI coding agents (Claude, GitHub Copilot, Codex, Cursor, Antigravity) in a small notch at the top of the screen",
+  "description": "Shows the usage limits of your AI coding agents (Claude, GitHub Copilot, Codex, Cursor, Antigravity, Mistral Vibe) in a small notch at the top of the screen",
   "uuid": "codenotchbar@dazix.github.io",
   "url": "https://github.com/Dazix/GnomeCodeNotchBar",
   "settings-schema": "org.gnome.shell.extensions.codenotchbar",

@@ -69,7 +69,8 @@ export function headlineWindow(snapshot) {
     return snapshot.windows.find(w => w.id === snapshot.headlineId) ?? snapshot.windows[0] ?? null;
 }
 
-/** @param {number} fraction @returns {number} whole percent, clamped 0..100 */
+/** @param {number} fraction @returns {number} whole percent, at least 0 */
 export function percent(fraction) {
-    return Math.max(0, Math.min(100, Math.round(fraction * 100)));
+    // Not capped at 100: pay-as-you-go use past an allowance should read as such.
+    return Math.max(0, Math.round(fraction * 100));
 }

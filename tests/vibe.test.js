@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 
 import {HttpError} from '../lib/http.js';
-import {VibeProvider, apiBaseFrom, parseBudget, parsePlan, parseTokens} from '../providers/vibe.js';
+import {VibeProvider, apiBaseFrom, parseBudget, parsePlan, parseTokens, secretFromItems} from '../providers/vibe.js';
 import {assertEqual, assertTrue, test} from './harness.js';
 
 const BUDGET = {
@@ -46,8 +46,8 @@ test('vibe: missing reset_at gives null resetsAt', () => {
     assertEqual(w[0].resetsAt, null);
 });
 
-test('vibe: clamps pay-as-you-go overuse to 1', () => {
-    assertEqual(parseBudget({vibe_budget: {usage_percentage: 130}})[0].usedFraction, 1);
+test('vibe: pay-as-you-go overuse stays above 1', () => {
+    assertEqual(parseBudget({vibe_budget: {usage_percentage: 130}})[0].usedFraction, 1.3);
     assertEqual(parseBudget({vibe_budget: {usage_percentage: -5}})[0].usedFraction, 0);
 });
 
@@ -90,6 +90,12 @@ test('vibe: unusable entries need sign-in', () => {
 test('vibe: api base from whoami cache', () => {
     assertEqual(apiBaseFrom({'oidc:v1:x': {payload: {api_base: 'https://api.eu.mistral.ai'}}}),
         'https://api.eu.mistral.ai');
+    const twoAccounts = {
+        old: {payload: {organization_id: 'other', api_base: 'https://api.eu.mistral.ai'}},
+        now: {payload: {organization_id: 'org', api_base: 'https://api.us.mistral.ai'}},
+    };
+    assertEqual(apiBaseFrom(twoAccounts, 'org'), 'https://api.us.mistral.ai');
+    assertEqual(apiBaseFrom(twoAccounts, 'missing'), 'https://api.eu.mistral.ai');
     assertEqual(apiBaseFrom({'oidc:v1:x': {payload: {api_base: 'https://api.mistral.ai/'}}}),
         'https://api.mistral.ai');
     assertEqual(apiBaseFrom(null), 'https://api.mistral.ai');
@@ -158,11 +164,53 @@ test('vibe: subscription failure keeps the ring', async () => {
     assertEqual(s.plan, null);
 });
 
-test('vibe: keyring unavailable needs sign-in', async () => {
+test('vibe: no keyring entry needs sign-in', async () => {
     const http = fakeHttp({'/budget': BUDGET, '/subscription': SUBSCRIPTION});
     assertEqual(await rejectsKind(provider(null).fetchSnapshot(http)), 'needs-auth');
+});
+
+test('vibe: unavailable keyring keeps the last reading', async () => {
+    const http = fakeHttp({'/budget': BUDGET, '/subscription': SUBSCRIPTION});
     const broken = new VibeProvider({lookupSecret: () => Promise.reject(new Error('no service')), home: NO_HOME});
-    assertEqual(await rejectsKind(broken.fetchSnapshot(http)), 'needs-auth');
+    try {
+        await broken.fetchSnapshot(http);
+        throw new Error('expected rejection');
+    } catch (e) {
+        assertEqual(e.kind, 'bad-response');
+        assertEqual(e.message, 'Keyring unavailable');
+    }
+});
+
+/** Fake Secret.Item: only what secretFromItems touches. */
+function fakeItem(locked, text) {
+    return {
+        loaded: false,
+        get_locked: () => locked,
+        load_secret() {
+            this.loaded = true;
+            return Promise.resolve(true);
+        },
+        get_secret: () => ({get_text: () => text}),
+    };
+}
+
+test('vibe: secret from the first unlocked item', async () => {
+    const locked = fakeItem(true, 'no');
+    const open = fakeItem(false, 'yes');
+    assertEqual(await secretFromItems([locked, open]), 'yes');
+    assertTrue(!locked.loaded, 'a locked item must not be loaded');
+    assertEqual(await secretFromItems([]), null);
+});
+
+test('vibe: only locked items is a locked keyring, not signed out', async () => {
+    let error = null;
+    try {
+        await secretFromItems([fakeItem(true, 'no')]);
+    } catch (e) {
+        error = e;
+    }
+    assertEqual(error?.kind, 'credential-expired');
+    assertEqual(error?.message, 'Keyring locked, unlock it to read Vibe usage');
 });
 
 test('vibe: 401 needs sign-in, 429 rate limited', async () => {

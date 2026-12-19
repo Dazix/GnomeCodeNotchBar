@@ -10,7 +10,7 @@ const snap = (windows, headlineId = 'session') => ({
 test('percent: rounds and clamps', () => {
     assertEqual(percent(0.336), 34);
     assertEqual(percent(-1), 0);
-    assertEqual(percent(3), 100);
+    assertEqual(percent(3), 300);
 });
 
 test('colorForFraction: green / amber / red thresholds', () => {
