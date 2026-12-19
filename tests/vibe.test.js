@@ -95,7 +95,8 @@ test('vibe: api base from whoami cache', () => {
 test('vibe: api base never leaves mistral.ai', () => {
     for (const base of ['https://evil.example', 'https://api.mistral.ai.evil.example',
         'https://evilmistral.ai', 'https://user:pw@api.mistral.ai', 'https://api.mistral.ai:8443',
-        'https://api.mistral.ai/v1?x=1'])
+        'https://api.mistral.ai/v1?x=1', 'https://evil.example%2f.mistral.ai',
+        'https://evil.example%23.mistral.ai', 'https://evil.example%40.mistral.ai'])
         assertEqual(apiBaseFrom({k: {payload: {api_base: base}}}), 'https://api.mistral.ai', `${base}: `);
     assertEqual(apiBaseFrom({k: {payload: {api_base: 'https://mistral.ai'}}}), 'https://mistral.ai');
 });

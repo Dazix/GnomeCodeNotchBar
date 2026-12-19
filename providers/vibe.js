@@ -127,6 +127,9 @@ function mistralOrigin(value) {
     if (uri.get_scheme() !== 'https' || uri.get_userinfo() !== null || uri.get_port() !== -1 ||
         uri.get_query() !== null || uri.get_fragment() !== null || path !== '')
         return null;
+    // GLib decodes %XX in the host, so check the characters, not only the suffix.
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(host))
+        return null;
     if (host !== 'mistral.ai' && !host.endsWith('.mistral.ai'))
         return null;
     return `https://${host}`;
