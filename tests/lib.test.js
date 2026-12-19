@@ -59,8 +59,14 @@ test('time: formatReset beyond a day is weekday text', () => {
     assertTrue(/^Resets \S+ \d\d:\d\d$/.test(formatReset(at(3 * 86400), NOW)));
 });
 test('time: formatReset a week or more away is a date', () => {
-    const text = formatReset(at(18 * 86400), NOW);
-    assertTrue(/^Resets \d{1,2} \S+$/.test(text), text);
+    for (const days of [7, 18]) {
+        const text = formatReset(at(days * 86400), NOW);
+        assertTrue(/^Resets \d{1,2} \S+$/.test(text), text);
+    }
+});
+test('time: formatReset just under a week keeps weekday and time', () => {
+    const text = formatReset(at(6.9 * 86400), NOW);
+    assertTrue(/^Resets \S+ \d\d:\d\d$/.test(text), text);
 });
 test('time: formatAge', () => {
     assertEqual(formatAge(null, NOW), '');

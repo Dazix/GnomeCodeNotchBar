@@ -8,6 +8,7 @@ import {ErrorKind, Provider, UsageError} from './provider.js';
 
 const DEFAULT_API_BASE = 'https://api.mistral.ai';
 const SIGN_IN = 'Run `vibe` and sign in';
+const EXPIRY_MARGIN_MS = 60 * 1000;
 /** Vibe's OIDC tokens, stored by Python `keyring` in the Secret Service. */
 const KEYRING_SERVICE = 'ai.mistral.vibe.oidc';
 const KEYRING_USERNAME = 'cli-oidc:v1:tokens';
@@ -64,7 +65,9 @@ export function parseTokens(raw, now) {
     if (typeof idToken !== 'string' || !idToken || typeof organization !== 'string' || !organization)
         throw new UsageError(ErrorKind.NEEDS_AUTH, SIGN_IN);
     const expiry = stored.id_token_expires_at;
-    if (typeof expiry === 'number' && expiry * 1000 <= now)
+    // A token in its last minute, or a clock behind Mistral's, would get a
+    // 401 that reads as signed out and drops the last reading.
+    if (typeof expiry === 'number' && expiry * 1000 - EXPIRY_MARGIN_MS <= now)
         throw new UsageError(ErrorKind.CREDENTIAL_EXPIRED, 'Token expired, use Vibe to refresh');
 
     const headers = {

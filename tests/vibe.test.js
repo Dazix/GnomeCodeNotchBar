@@ -76,6 +76,11 @@ test('vibe: expired id token', () => {
     assertEqual(throwsKind(() => parseTokens(raw, NOW)), 'credential-expired');
 });
 
+test('vibe: id token about to expire counts as expired', () => {
+    const raw = entry({id_token_expires_at: NOW / 1000 + 30});
+    assertEqual(throwsKind(() => parseTokens(raw, NOW)), 'credential-expired');
+});
+
 test('vibe: unusable entries need sign-in', () => {
     for (const raw of [null, 'not json', entry({id_token: undefined}), entry({tenant: undefined}),
         entry({tenant: {organization_id: ''}})])
