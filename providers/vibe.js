@@ -1,7 +1,47 @@
-import {ErrorKind, UsageError} from './provider.js';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+import {backoffSeconds} from '../lib/backoff.js';
+import {exists, readJson} from '../lib/files.js';
+import {HttpError} from '../lib/http.js';
+import {ErrorKind, Provider, UsageError} from './provider.js';
 
 const DEFAULT_API_BASE = 'https://api.mistral.ai';
 const SIGN_IN = 'Run `vibe` and sign in';
+/** Vibe's OIDC tokens, stored by Python `keyring` in the Secret Service. */
+const KEYRING_SERVICE = 'ai.mistral.vibe.oidc';
+const KEYRING_USERNAME = 'cli-oidc:v1:tokens';
+
+let secretPromisified = false;
+
+/**
+ * Read Vibe's token entry from the Secret Service. libsecret is loaded only
+ * here, so the module imports without it. No unlock is requested: a locked
+ * keyring answers nothing, which reads as signed out.
+ *
+ * @returns {Promise<string|null>}
+ */
+async function lookupKeyring() {
+    const {default: Secret} = await import('gi://Secret');
+    if (!secretPromisified) {
+        secretPromisified = true;
+        Gio._promisify(Secret.Service, 'get', 'get_finish');
+        Gio._promisify(Secret.Service.prototype, 'search', 'search_finish');
+        Gio._promisify(Secret.Item.prototype, 'load_secret', 'load_secret_finish');
+    }
+    const schema = new Secret.Schema('org.freedesktop.Secret.Generic', Secret.SchemaFlags.DONT_MATCH_NAME, {
+        service: Secret.SchemaAttributeType.STRING,
+        username: Secret.SchemaAttributeType.STRING,
+    });
+    const service = await Secret.Service.get(Secret.ServiceFlags.NONE, null);
+    const items = await service.search(schema, {service: KEYRING_SERVICE, username: KEYRING_USERNAME},
+        Secret.SearchFlags.NONE, null);
+    const item = items.find(i => !i.get_locked());
+    if (!item)
+        return null;
+    await item.load_secret(null);
+    return item.get_secret()?.get_text() ?? null;
+}
 
 /**
  * Credentials from Vibe's keyring entry. Vibe calls the billing API with the
@@ -69,6 +109,30 @@ export function parsePlan(payload) {
 }
 
 /**
+ * A plain `https://<host>` origin on mistral.ai, or null. The token must
+ * never reach another host, whatever the cache file says.
+ *
+ * @param {string} value
+ * @returns {string|null}
+ */
+function mistralOrigin(value) {
+    let uri;
+    try {
+        uri = GLib.Uri.parse(value, GLib.UriFlags.NONE);
+    } catch (_e) {
+        return null;
+    }
+    const host = uri.get_host()?.toLowerCase() ?? '';
+    const path = uri.get_path().replace(/\/+$/, '');
+    if (uri.get_scheme() !== 'https' || uri.get_userinfo() !== null || uri.get_port() !== -1 ||
+        uri.get_query() !== null || uri.get_fragment() !== null || path !== '')
+        return null;
+    if (host !== 'mistral.ai' && !host.endsWith('.mistral.ai'))
+        return null;
+    return `https://${host}`;
+}
+
+/**
  * The API host Vibe was told to use, from its whoami cache (keyed by a hash).
  *
  * @param {object|null} whoami parsed `whoami_cache.json`
@@ -77,8 +141,95 @@ export function parsePlan(payload) {
 export function apiBaseFrom(whoami) {
     for (const value of Object.values(whoami ?? {})) {
         const base = value?.payload?.api_base;
-        if (typeof base === 'string' && base.startsWith('https://'))
-            return base.replace(/\/+$/, '');
+        const origin = typeof base === 'string' ? mistralOrigin(base) : null;
+        if (origin)
+            return origin;
     }
     return DEFAULT_API_BASE;
+}
+
+export class VibeProvider extends Provider {
+    /**
+     * @param {object} [options]
+     * @param {() => Promise<string|null>} [options.lookupSecret] reads the keyring entry
+     * @param {string} [options.home] Vibe's state directory
+     */
+    constructor({lookupSecret = lookupKeyring, home = GLib.getenv('VIBE_HOME') ?? '~/.vibe'} = {}) {
+        super({
+            id: 'vibe',
+            displayName: 'Mistral Vibe',
+            iconFile: 'vibe.svg',
+            signIn: SIGN_IN,
+        });
+        this._lookupSecret = lookupSecret;
+        this._home = home;
+        this._consecutiveRateLimits = 0;
+        this._retryNoEarlierThan = 0;
+    }
+
+    async isAvailable() {
+        return GLib.find_program_in_path('vibe') !== null || exists(this._home);
+    }
+
+    /**
+     * Vibe renews its ID token only while it runs; this extension never does.
+     * Expired is not signed out, so the store keeps showing the last reading.
+     */
+    async fetchSnapshot(http) {
+        const now = Date.now();
+        if (now < this._retryNoEarlierThan) {
+            throw new UsageError(ErrorKind.RATE_LIMITED, 'Rate limited',
+                (this._retryNoEarlierThan - now) / 1000);
+        }
+
+        let raw;
+        try {
+            raw = await this._lookupSecret();
+        } catch (_e) {
+            throw new UsageError(ErrorKind.NEEDS_AUTH, this.signIn);
+        }
+        const {headers} = parseTokens(raw, now);
+        const apiBase = apiBaseFrom(await readJson(`${this._home}/whoami_cache.json`));
+        const requestHeaders = {...headers, 'Accept': 'application/json'};
+        const budgetUrl = `${apiBase}/v1/billing/budget`;
+
+        let budget, subscription;
+        try {
+            [budget, subscription] = await Promise.all([
+                http.getJson(budgetUrl, requestHeaders),
+                http.getJson(`${apiBase}/v1/billing/subscription`, requestHeaders).catch(() => null),
+            ]);
+        } catch (e) {
+            throw this._translate(e);
+        }
+        this._consecutiveRateLimits = 0;
+
+        const windows = parseBudget(budget);
+        if (windows.length === 0)
+            throw new UsageError(ErrorKind.NOTHING_METERED, 'Mistral reported no Vibe plan usage');
+
+        return {
+            id: this.id,
+            displayName: this.displayName,
+            windows,
+            headlineId: windows[0].id,
+            plan: parsePlan(subscription),
+            fetchedAt: new Date(),
+            source: `API ${budgetUrl}`,
+        };
+    }
+
+    _translate(error) {
+        if (error instanceof HttpError) {
+            if (error.status === 401 || error.status === 403)
+                return new UsageError(ErrorKind.NEEDS_AUTH, this.signIn);
+            if (error.status === 429) {
+                const wait = backoffSeconds(this._consecutiveRateLimits++, error.retryAfter);
+                this._retryNoEarlierThan = Date.now() + wait * 1000;
+                return new UsageError(ErrorKind.RATE_LIMITED, 'Rate limited', wait);
+            }
+            return new UsageError(ErrorKind.BAD_RESPONSE, `Mistral answered ${error.status}`);
+        }
+        return new UsageError(ErrorKind.BAD_RESPONSE, 'Mistral unreachable');
+    }
 }

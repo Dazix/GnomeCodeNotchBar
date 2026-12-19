@@ -1,4 +1,7 @@
-import {apiBaseFrom, parseBudget, parsePlan, parseTokens} from '../providers/vibe.js';
+import GLib from 'gi://GLib';
+
+import {HttpError} from '../lib/http.js';
+import {VibeProvider, apiBaseFrom, parseBudget, parsePlan, parseTokens} from '../providers/vibe.js';
 import {assertEqual, assertTrue, test} from './harness.js';
 
 const BUDGET = {
@@ -87,4 +90,96 @@ test('vibe: api base from whoami cache', () => {
     assertEqual(apiBaseFrom(null), 'https://api.mistral.ai');
     assertEqual(apiBaseFrom({}), 'https://api.mistral.ai');
     assertEqual(apiBaseFrom({k: {payload: {api_base: 'http://evil'}}}), 'https://api.mistral.ai');
+});
+
+test('vibe: api base never leaves mistral.ai', () => {
+    for (const base of ['https://evil.example', 'https://api.mistral.ai.evil.example',
+        'https://evilmistral.ai', 'https://user:pw@api.mistral.ai', 'https://api.mistral.ai:8443',
+        'https://api.mistral.ai/v1?x=1'])
+        assertEqual(apiBaseFrom({k: {payload: {api_base: base}}}), 'https://api.mistral.ai', `${base}: `);
+    assertEqual(apiBaseFrom({k: {payload: {api_base: 'https://mistral.ai'}}}), 'https://mistral.ai');
+});
+
+const SUBSCRIPTION = {plan_name: 'FREE', vibe_payg_enabled: false};
+const NO_HOME = GLib.build_filenamev([GLib.get_tmp_dir(), 'codenotchbar-test-no-vibe-home']);
+
+/** Fake HttpClient: answers per endpoint suffix, records every call. */
+function fakeHttp(answers) {
+    const calls = [];
+    return {
+        calls,
+        getJson(url, headers) {
+            calls.push({url, headers});
+            const key = Object.keys(answers).find(k => url.endsWith(k));
+            const answer = answers[key];
+            return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+        },
+    };
+}
+
+function provider(raw = entry({id_token_expires_at: Date.now() / 1000 + 600})) {
+    return new VibeProvider({lookupSecret: () => Promise.resolve(raw), home: NO_HOME});
+}
+
+async function rejectsKind(promise) {
+    try {
+        await promise;
+    } catch (e) {
+        return e.kind;
+    }
+    return null;
+}
+
+test('vibe: snapshot from budget and subscription', async () => {
+    const http = fakeHttp({'/budget': BUDGET, '/subscription': SUBSCRIPTION});
+    const s = await provider().fetchSnapshot(http);
+    assertEqual(s.id, 'vibe');
+    assertEqual(s.windows.length, 1);
+    assertEqual(s.headlineId, 'month');
+    assertEqual(s.plan, 'Free');
+    assertEqual(s.source, 'API https://api.mistral.ai/v1/billing/budget');
+    assertEqual(http.calls.length, 2);
+    for (const call of http.calls) {
+        assertTrue(call.url.startsWith('https://api.mistral.ai/v1/billing/'), call.url);
+        assertEqual(call.headers['x-external-organization-id'], 'org');
+    }
+});
+
+test('vibe: subscription failure keeps the ring', async () => {
+    const http = fakeHttp({'/budget': BUDGET, '/subscription': new HttpError(403, null)});
+    const s = await provider().fetchSnapshot(http);
+    assertEqual(s.windows.length, 1);
+    assertEqual(s.plan, null);
+});
+
+test('vibe: keyring unavailable needs sign-in', async () => {
+    const http = fakeHttp({'/budget': BUDGET, '/subscription': SUBSCRIPTION});
+    assertEqual(await rejectsKind(provider(null).fetchSnapshot(http)), 'needs-auth');
+    const broken = new VibeProvider({lookupSecret: () => Promise.reject(new Error('no service')), home: NO_HOME});
+    assertEqual(await rejectsKind(broken.fetchSnapshot(http)), 'needs-auth');
+});
+
+test('vibe: 401 needs sign-in, 429 rate limited', async () => {
+    const unauthorized = fakeHttp({'/budget': new HttpError(401, null), '/subscription': SUBSCRIPTION});
+    assertEqual(await rejectsKind(provider().fetchSnapshot(unauthorized)), 'needs-auth');
+    const limited = fakeHttp({'/budget': new HttpError(429, 30), '/subscription': SUBSCRIPTION});
+    try {
+        await provider().fetchSnapshot(limited);
+        throw new Error('expected rejection');
+    } catch (e) {
+        assertEqual(e.kind, 'rate-limited');
+        assertTrue(e.retryAfter >= 30, `retryAfter ${e.retryAfter}`);
+    }
+});
+
+test('vibe: no vibe budget is nothing metered', async () => {
+    const http = fakeHttp({'/budget': {api_budget: {}}, '/subscription': SUBSCRIPTION});
+    assertEqual(await rejectsKind(provider().fetchSnapshot(http)), 'nothing-metered');
+});
+
+test('vibe: expired token makes no request', async () => {
+    const http = fakeHttp({'/budget': BUDGET, '/subscription': SUBSCRIPTION});
+    const expired = provider(entry({id_token_expires_at: Date.now() / 1000 - 1}));
+    assertEqual(await rejectsKind(expired.fetchSnapshot(http)), 'credential-expired');
+    assertEqual(http.calls.length, 0);
 });

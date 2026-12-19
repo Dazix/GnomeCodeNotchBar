@@ -4,7 +4,7 @@ GNOME Shell extension that shows AI coding agent usage limits (session and weekl
 
 ## Features
 
-- Live usage limits for **Claude**, **GitHub Copilot**, **Codex**, **Cursor** and **Antigravity** (read from `agy --print /usage`, so `agy` must be signed in). Agents that are not installed are hidden.
+- Live usage limits for **Claude**, **GitHub Copilot**, **Codex**, **Cursor**, **Antigravity** (read from `agy --print /usage`, so `agy` must be signed in) and **Mistral Vibe** (the monthly Vibe plan allowance). Agents that are not installed are hidden.
 - Several display styles: notch, circular progress, sidebar, detail popout and floating widget.
 - Ring colour by usage (green / amber / red), configurable thresholds.
 - Text colours adapt to the chosen background (WCAG AA contrast).
@@ -60,10 +60,12 @@ Everything it does with them:
 | Codex | `$CODEX_HOME` or `~/.codex/auth.json` | `chatgpt.com` |
 | Cursor | `~/.cursor/cli-config.json`, else its state database `~/.config/Cursor/User/globalStorage/state.vscdb` (read-only, through `sqlite3`) | `cursor.com` |
 | Antigravity | nothing: runs `agy --print /usage` in a sandbox, in an empty directory of its own under `~/.cache` | (the `agy` CLI talks to Google itself) |
+| Mistral Vibe | its sign-in in the GNOME keyring (service `ai.mistral.vibe.oidc`), read-only and never unlocking it; `$VIBE_HOME` or `~/.vibe/whoami_cache.json` for the API host, accepted only on `mistral.ai` | `api.mistral.ai` |
 
 - A token goes only to the host in its row, over HTTPS, with a plain GET request for the usage numbers. It is never
   stored, logged or sent anywhere else, and there is no telemetry.
 - Tokens are only read, never refreshed or changed. An expired token shows "use the agent to refresh".
+  Vibe renews its token only while it runs, so between Vibe sessions the widget keeps showing the last reading.
 - The endpoints are the ones each agent's own app uses for its usage display; they are not public APIs and may change.
 - Turn an agent off in the settings and it is no longer polled (no requests). Agents that are not installed are not shown.
 - Programs are started only for the reasons in the table, always asynchronously and with a timeout.
@@ -102,10 +104,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md); report security problems privately as de
 
 ## Icons
 
-`claude`, `copilot` (GitHub Copilot), `codex` (OpenAI), `cursor` are from
+`claude`, `copilot` (GitHub Copilot), `codex` (OpenAI), `cursor` and `vibe`
+(Simple Icons' `mistralai`) are from
 [Simple Icons](https://simpleicons.org) (CC0 files), with `fill="#ffffff"` added
 for the dark notch. The logos themselves are trademarks of Anthropic, GitHub,
-OpenAI and Anysphere respectively; they are used only to identify each agent.
+OpenAI, Anysphere and Mistral AI respectively; they are used only to identify each agent.
 `antigravity.svg` is Google's Antigravity mark, taken from the favicon of
 [antigravity.google](https://antigravity.google) (full colour, background circle
 removed). The logo is a trademark of Google; it is used only to identify the agent.
