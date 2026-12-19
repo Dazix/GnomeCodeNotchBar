@@ -8,4 +8,5 @@ export const PROVIDER_META = [
     {id: 'copilot', displayName: 'GitHub Copilot', iconFile: 'copilot.svg'},
     {id: 'cursor', displayName: 'Cursor', iconFile: 'cursor.svg'},
     {id: 'antigravity', displayName: 'Antigravity', iconFile: 'antigravity.svg'},
+    {id: 'vibe', displayName: 'Mistral Vibe', iconFile: 'vibe.svg'},
 ];

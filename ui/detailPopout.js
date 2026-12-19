@@ -145,13 +145,15 @@ class DetailPopout extends St.BoxLayout {
         const color = colorForFraction(window.usedFraction, warnThreshold, criticalThreshold).css;
         fill.set_style(`height: ${m.barHeight}px; border-radius: ${m.barHeight / 2}px; ` +
             `background-color: ${color};`);
-        const targetWidth = Math.floor(pct / 100 * m.barWidth);
+        // The label may read over 100 % (pay-as-you-go); the bar stops at full.
+        const barPct = Math.min(pct, 100);
+        const targetWidth = Math.floor(barPct / 100 * m.barWidth);
         const key = `${providerId}/${window.label}`;
         const previous = this._lastPct.get(key) ?? 0;
-        this._lastPct.set(key, pct);
+        this._lastPct.set(key, barPct);
         fill.set_width(Math.floor(previous / 100 * m.barWidth));
         bg.add_child(fill);
-        if (previous !== pct)
+        if (previous !== barPct)
             fill.ease({width: targetWidth, duration: 500, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
         else
             fill.set_width(targetWidth);

@@ -3,6 +3,7 @@ import {ClaudeProvider} from './claude.js';
 import {CodexProvider} from './codex.js';
 import {CopilotProvider} from './copilot.js';
 import {CursorProvider} from './cursor.js';
+import {VibeProvider} from './vibe.js';
 
 /** All known providers, in display order. */
 export function createProviders() {
@@ -12,6 +13,7 @@ export function createProviders() {
         new CopilotProvider(),
         new CursorProvider(),
         new AntigravityProvider(),
+        new VibeProvider(),
     ];
 }
 
